@@ -21,7 +21,11 @@ const inputSitioWeb = document.querySelector("#sitioWeb");
 const btnGuardar = document.querySelector("#btnGuardar");
 const btnCancelarEdicion = document.querySelector("#btnCancelarEdicion");
 
+// Estado en pantalla y estado simulado (para compensar que JSONPlaceholder no persiste cambios)
 let listaUsuarios = [];
+let creadosLocalmente = [];      // Guarda usuarios creados con POST (ID > 10)
+let editadosLocalmente = {};     // Guarda cambios hechos con PUT { id: usuarioEditado }
+let eliminadosLocalmente = [];   // Guarda IDs eliminados con DELETE
 
 boton.addEventListener("click", cargarUsuarios);
 botonLimpiar.addEventListener("click", limpiarId);
@@ -35,8 +39,16 @@ function notificar(texto, tipo = "") {
     cargaBusqueda.className = tipo; // "exito", "error" o ""
 }
 
+// Aplica nuestras ediciones y eliminaciones simuladas sobre cualquier dato que venga de la API
+function aplicarCambiosSimulados(usuariosApi) {
+    return usuariosApi
+        .filter(u => !eliminadosLocalmente.includes(u.id))
+        .map(u => editadosLocalmente[u.id] ? { ...u, ...editadosLocalmente[u.id] } : u);
+}
+
 // Renderiza las tarjetas en el DOM
 function renderizarUsuarios(datos) {
+    listaUsuarios = datos;
     contenedor.innerHTML = "";
     totalUsuarios.textContent = `Total de usuarios: ${datos.length}`;
 
@@ -66,9 +78,6 @@ function renderizarUsuarios(datos) {
 // =========================================================================
 // 1. OPERACIÓN READ (Consultar todos - GET)
 // =========================================================================
-// =========================================================================
-// 1. OPERACIÓN READ (Consultar todos - GET)
-// =========================================================================
 function cargarUsuarios() {
     notificar("Cargando usuarios...");
 
@@ -80,11 +89,9 @@ function cargarUsuarios() {
             return respuesta.json();
         })
         .then(datos => {
-            // Conservamos los perfiles creados localmente (ID > 10) para que no se borren
-            const creadosLocalmente = listaUsuarios.filter(u => u.id > 10);
-            listaUsuarios = [...creadosLocalmente, ...datos];
-
-            renderizarUsuarios(listaUsuarios);
+            const apiSincronizada = aplicarCambiosSimulados(datos);
+            const combinados = [...creadosLocalmente, ...apiSincronizada];
+            renderizarUsuarios(combinados);
             notificar("Usuarios cargados correctamente.", "exito");
         })
         .catch(error => {
@@ -98,7 +105,7 @@ function cargarUsuarios() {
 // 1.1 OPERACIÓN READ (Consultar por ID - GET)
 // =========================================================================
 function buscar() {
-    const dir = input.value;
+    const dir = Number(input.value);
     if (!dir || dir <= 0) {
         contenedor.innerHTML = "";
         totalUsuarios.textContent = "Total de usuarios: 0";
@@ -106,6 +113,29 @@ function buscar() {
         return;
     }
 
+    // Si fue eliminado previamente, avisamos que ya no existe
+    if (eliminadosLocalmente.includes(dir)) {
+        contenedor.innerHTML = "";
+        totalUsuarios.textContent = "Total de usuarios: 0";
+        notificar(`El usuario con ID ${dir} fue eliminado.`, "error");
+        return;
+    }
+
+    // Si es un usuario creado localmente (ID > 10), lo buscamos en creadosLocalmente
+    if (dir > 10) {
+        const usuarioLocal = creadosLocalmente.find(u => u.id === dir);
+        if (usuarioLocal) {
+            renderizarUsuarios([usuarioLocal]);
+            notificar(`Usuario con ID ${dir} encontrado.`, "exito");
+        } else {
+            contenedor.innerHTML = "";
+            totalUsuarios.textContent = "Total de usuarios: 0";
+            notificar(`No se encontró el usuario con ID ${dir}.`, "error");
+        }
+        return;
+    }
+
+    // Si es ID del 1 al 10, consultamos con GET a la API y aplicamos si fue editado
     const urlDir = `${url}/${dir}`;
     notificar("Cargando usuario...");
 
@@ -117,8 +147,11 @@ function buscar() {
             return respuesta.json();
         })
         .then(usuario => {
-            listaUsuarios = [usuario];
-            renderizarUsuarios(listaUsuarios);
+            const usuarioFinal = editadosLocalmente[usuario.id]
+                ? { ...usuario, ...editadosLocalmente[usuario.id] }
+                : usuario;
+
+            renderizarUsuarios([usuarioFinal]);
             notificar(`Usuario con ID ${dir} encontrado.`, "exito");
         })
         .catch(error => {
@@ -145,7 +178,6 @@ function guardarUsuario(evento) {
 
     const nombreIngresado = inputNombre.value.trim();
 
-    // Un solo input alimenta name y username para mantener compatibilidad con la API
     const datosUsuario = {
         name: nombreIngresado,
         username: nombreIngresado,
@@ -161,24 +193,29 @@ function guardarUsuario(evento) {
         // -----------------------------------------------------------------
         // 3. OPERACIÓN UPDATE (Actualizar - PUT)
         // -----------------------------------------------------------------
-        // Si es un usuario creado localmente (ID > 10), JSONPlaceholder no lo tiene
-        // en su servidor (daría error 500), así que lo actualizamos directo en memoria.
+        const usuarioActualizadoLocal = { id: idAEditar, ...datosUsuario };
+
+        // Caso A: Es un usuario creado localmente (ID > 10)
         if (idAEditar > 10) {
-            listaUsuarios = listaUsuarios.map(u =>
-                u.id === idAEditar ? { ...u, ...datosUsuario } : u
+            creadosLocalmente = creadosLocalmente.map(u =>
+                u.id === idAEditar ? usuarioActualizadoLocal : u
             );
-            renderizarUsuarios(listaUsuarios);
+            const nuevaLista = listaUsuarios.map(u =>
+                u.id === idAEditar ? usuarioActualizadoLocal : u
+            );
+            renderizarUsuarios(nuevaLista);
             notificar(`Usuario ID ${idAEditar} actualizado correctamente.`, "exito");
             cancelarEdicion();
             return;
         }
 
+        // Caso B: Es un usuario original de la API (ID 1 al 10) -> Petición PUT real
         fetch(`${url}/${idAEditar}`, {
             method: "PUT",
             headers: {
                 "Content-Type": "application/json; charset=UTF-8"
             },
-            body: JSON.stringify({ id: idAEditar, ...datosUsuario })
+            body: JSON.stringify(usuarioActualizadoLocal)
         })
             .then(respuesta => {
                 if (!respuesta.ok) {
@@ -186,11 +223,14 @@ function guardarUsuario(evento) {
                 }
                 return respuesta.json();
             })
-            .then(usuarioActualizado => {
-                listaUsuarios = listaUsuarios.map(u =>
-                    u.id === idAEditar ? { ...u, ...usuarioActualizado } : u
+            .then(usuarioRespuesta => {
+                // Guardamos la edición para que se mantenga al buscar por ID o recargar lista
+                editadosLocalmente[idAEditar] = usuarioRespuesta;
+
+                const nuevaLista = listaUsuarios.map(u =>
+                    u.id === idAEditar ? { ...u, ...usuarioRespuesta } : u
                 );
-                renderizarUsuarios(listaUsuarios);
+                renderizarUsuarios(nuevaLista);
                 notificar(`Usuario ID ${idAEditar} actualizado correctamente (PUT).`, "exito");
                 cancelarEdicion();
             })
@@ -217,11 +257,12 @@ function guardarUsuario(evento) {
                 return respuesta.json();
             })
             .then(nuevoUsuario => {
-                if (listaUsuarios.some(u => u.id === nuevoUsuario.id)) {
-                    nuevoUsuario.id = Date.now();
-                }
-                listaUsuarios.unshift(nuevoUsuario);
-                renderizarUsuarios(listaUsuarios);
+                // Generamos ID correlativo mayor a 10 para no chocar con los 10 de la API
+                const maxId = creadosLocalmente.reduce((max, u) => Math.max(max, u.id), 10);
+                nuevoUsuario.id = maxId + 1;
+
+                creadosLocalmente.unshift(nuevoUsuario);
+                renderizarUsuarios([nuevoUsuario, ...listaUsuarios]);
                 formUsuario.reset();
                 notificar(`Usuario "${nuevoUsuario.name}" creado correctamente (POST).`, "exito");
             })
@@ -265,6 +306,15 @@ function eliminarUsuario(id) {
         return;
     }
 
+    // Si es un usuario creado localmente (ID > 10), lo quitamos directo sin llamar a la API
+    if (id > 10) {
+        creadosLocalmente = creadosLocalmente.filter(u => u.id !== id);
+        renderizarUsuarios(listaUsuarios.filter(u => u.id !== id));
+        notificar(`Usuario ID ${id} eliminado correctamente.`, "exito");
+        return;
+    }
+
+    // Si es ID 1 al 10, ejecutamos petición DELETE real a la API
     fetch(`${url}/${id}`, {
         method: "DELETE"
     })
@@ -272,8 +322,9 @@ function eliminarUsuario(id) {
             if (!respuesta.ok) {
                 throw new Error("Error HTTP: " + respuesta.status);
             }
-            listaUsuarios = listaUsuarios.filter(u => u.id !== id);
-            renderizarUsuarios(listaUsuarios);
+            eliminadosLocalmente.push(id);
+            delete editadosLocalmente[id];
+            renderizarUsuarios(listaUsuarios.filter(u => u.id !== id));
             notificar(`Usuario ID ${id} eliminado correctamente (DELETE).`, "exito");
         })
         .catch(error => {
