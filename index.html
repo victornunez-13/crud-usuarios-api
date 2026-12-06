@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Usuarios API REST - CRUD</title>
+        <link rel="stylesheet" href="./css/estilos.css">
+        <script src="./js/app.js" defer></script>
+    </head>
+    <body>
+        <header>
+            <h1>Usuarios registrados</h1>
+            <p>Información obtenida desde una API REST pública.</p>
+        </header>
+        <main>
+            <!-- Formulario para CREATE (Crear) y UPDATE (Actualizar) -->
+            <section id="seccionFormulario">
+                <h2 id="tituloFormulario">Nuevo Usuario</h2>
+                <form id="formUsuario">
+                    <input type="hidden" id="editId">
+                    <input type="text" id="nombre" placeholder="Nombre de usuario" required>
+                    <input type="email" id="email" placeholder="Correo electrónico" required>
+                    <input type="text" id="telefono" placeholder="Teléfono" required>
+                    <input type="text" id="ciudad" placeholder="Ciudad" required>
+                    <input type="text" id="sitioWeb" placeholder="Sitio web (ej: google.com)" required>
+                    <button type="submit" id="btnGuardar">Guardar usuario</button>
+                    <button type="button" id="btnCancelarEdicion" hidden>Cancelar edición</button>
+                </form>
+            </section>
+
+            <!-- Controles originales de READ (Consultar) -->
+            <button id="btnCargar">Cargar usuarios</button>
+            <input type="number" id="idUsuario" placeholder="Ingrese ID">
+            <button id="btnBuscar">Buscar</button>
+            <button id="btnLimpiar">Limpiar</button>
+
+            <!-- Único mensaje de estado/notificación -->
+            <p id="loader"></p>
+            <p id="totalUsuarios"></p>
+            <section id="usuarios"></section>
+        </main>
+    </body>
+</html>
